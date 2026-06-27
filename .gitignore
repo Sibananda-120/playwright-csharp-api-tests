@@ -1,0 +1,20 @@
+## .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.DS_Store
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+## Playwright
+/playwright-report/
+/test-results/
+
+## IDE
+.vscode/
+.idea/
+*.swp

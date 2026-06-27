@@ -1,0 +1,197 @@
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  buildConfiguration: 'Release'
+  dotnetVersion: '8.0.x'
+  testProject: 'PlaywrightApiTests/PlaywrightApiTests.csproj'
+
+stages:
+
+# ── STAGE 1: BUILD ────────────────────────────────────────────────────────────
+- stage: Build
+  displayName: 'Build & Restore'
+  jobs:
+  - job: Build
+    displayName: 'Restore and Build'
+    steps:
+
+    - task: UseDotNet@2
+      displayName: 'Install .NET SDK $(dotnetVersion)'
+      inputs:
+        packageType: 'sdk'
+        version: '$(dotnetVersion)'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Restore NuGet packages'
+      inputs:
+        command: 'restore'
+        projects: '$(testProject)'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Build solution'
+      inputs:
+        command: 'build'
+        projects: '$(testProject)'
+        arguments: '--configuration $(buildConfiguration) --no-restore'
+
+    - task: PowerShell@2
+      displayName: 'Install Playwright browsers'
+      inputs:
+        targetType: 'inline'
+        script: |
+          $playwright = Get-ChildItem -Recurse -Filter "playwright.ps1" | Select-Object -First 1
+          & $playwright.FullName install chromium
+
+# ── STAGE 2: TEST ─────────────────────────────────────────────────────────────
+- stage: Test
+  displayName: 'Run API Test Suites'
+  dependsOn: Build
+  jobs:
+
+  - job: Posts
+    displayName: 'Posts API Tests'
+    steps:
+    - task: UseDotNet@2
+      inputs:
+        packageType: 'sdk'
+        version: '$(dotnetVersion)'
+    - task: DotNetCoreCLI@2
+      displayName: 'Run Posts suite'
+      inputs:
+        command: 'test'
+        projects: '$(testProject)'
+        arguments: >
+          --configuration $(buildConfiguration)
+          --filter "Category=Posts"
+          --logger "trx;LogFileName=posts-results.trx"
+          --results-directory $(Agent.TempDirectory)/TestResults
+    - task: PublishTestResults@2
+      displayName: 'Publish Posts results'
+      inputs:
+        testResultsFormat: 'VSTest'
+        testResultsFiles: '**/posts-results.trx'
+        searchFolder: '$(Agent.TempDirectory)/TestResults'
+        testRunTitle: 'Posts API Tests'
+      condition: always()
+
+  - job: Users
+    displayName: 'Users API Tests'
+    steps:
+    - task: UseDotNet@2
+      inputs:
+        packageType: 'sdk'
+        version: '$(dotnetVersion)'
+    - task: DotNetCoreCLI@2
+      displayName: 'Run Users suite'
+      inputs:
+        command: 'test'
+        projects: '$(testProject)'
+        arguments: >
+          --configuration $(buildConfiguration)
+          --filter "Category=Users"
+          --logger "trx;LogFileName=users-results.trx"
+          --results-directory $(Agent.TempDirectory)/TestResults
+    - task: PublishTestResults@2
+      displayName: 'Publish Users results'
+      inputs:
+        testResultsFormat: 'VSTest'
+        testResultsFiles: '**/users-results.trx'
+        searchFolder: '$(Agent.TempDirectory)/TestResults'
+        testRunTitle: 'Users API Tests'
+      condition: always()
+
+  - job: E2E
+    displayName: 'End-to-End Workflow Tests'
+    steps:
+    - task: UseDotNet@2
+      inputs:
+        packageType: 'sdk'
+        version: '$(dotnetVersion)'
+    - task: DotNetCoreCLI@2
+      displayName: 'Run E2E suite'
+      inputs:
+        command: 'test'
+        projects: '$(testProject)'
+        arguments: >
+          --configuration $(buildConfiguration)
+          --filter "Category=E2E"
+          --logger "trx;LogFileName=e2e-results.trx"
+          --results-directory $(Agent.TempDirectory)/TestResults
+    - task: PublishTestResults@2
+      displayName: 'Publish E2E results'
+      inputs:
+        testResultsFormat: 'VSTest'
+        testResultsFiles: '**/e2e-results.trx'
+        searchFolder: '$(Agent.TempDirectory)/TestResults'
+        testRunTitle: 'E2E Workflow Tests'
+      condition: always()
+
+  - job: Security
+    displayName: 'Auth & Security Header Tests'
+    steps:
+    - task: UseDotNet@2
+      inputs:
+        packageType: 'sdk'
+        version: '$(dotnetVersion)'
+    - task: DotNetCoreCLI@2
+      displayName: 'Run Security suite'
+      inputs:
+        command: 'test'
+        projects: '$(testProject)'
+        arguments: >
+          --configuration $(buildConfiguration)
+          --filter "Category=Security"
+          --logger "trx;LogFileName=security-results.trx"
+          --results-directory $(Agent.TempDirectory)/TestResults
+    - task: PublishTestResults@2
+      displayName: 'Publish Security results'
+      inputs:
+        testResultsFormat: 'VSTest'
+        testResultsFiles: '**/security-results.trx'
+        searchFolder: '$(Agent.TempDirectory)/TestResults'
+        testRunTitle: 'Security & Headers Tests'
+      condition: always()
+
+# ── STAGE 3: FULL SUITE (nightly) ────────────────────────────────────────────
+- stage: FullSuite
+  displayName: 'Full Suite + Coverage Report'
+  dependsOn: Test
+  condition: succeeded()
+  jobs:
+  - job: FullRun
+    displayName: 'All Tests + Code Coverage'
+    steps:
+    - task: UseDotNet@2
+      inputs:
+        packageType: 'sdk'
+        version: '$(dotnetVersion)'
+    - task: DotNetCoreCLI@2
+      displayName: 'Run full test suite with coverage'
+      inputs:
+        command: 'test'
+        projects: '$(testProject)'
+        arguments: >
+          --configuration $(buildConfiguration)
+          --collect "Code Coverage"
+          --logger "trx;LogFileName=full-results.trx"
+          --results-directory $(Agent.TempDirectory)/TestResults
+    - task: PublishTestResults@2
+      displayName: 'Publish full suite results'
+      inputs:
+        testResultsFormat: 'VSTest'
+        testResultsFiles: '**/full-results.trx'
+        searchFolder: '$(Agent.TempDirectory)/TestResults'
+        testRunTitle: 'Full Playwright API Test Suite'
+      condition: always()

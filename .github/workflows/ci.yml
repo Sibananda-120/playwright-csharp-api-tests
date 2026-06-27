@@ -1,0 +1,86 @@
+name: Playwright API Tests — CI
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test:
+    name: Run Playwright C# API Test Suite
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore PlaywrightApiTests/PlaywrightApiTests.csproj
+
+      - name: Build project
+        run: dotnet build PlaywrightApiTests/PlaywrightApiTests.csproj --configuration Release --no-restore
+
+      - name: Install Playwright browsers
+        run: pwsh PlaywrightApiTests/bin/Release/net8.0/playwright.ps1 install chromium
+
+      - name: Run Posts API tests
+        run: |
+          dotnet test PlaywrightApiTests/PlaywrightApiTests.csproj \
+            --configuration Release \
+            --filter "Category=Posts" \
+            --logger "trx;LogFileName=posts.trx" \
+            --results-directory ./TestResults
+
+      - name: Run Users API tests
+        run: |
+          dotnet test PlaywrightApiTests/PlaywrightApiTests.csproj \
+            --configuration Release \
+            --filter "Category=Users" \
+            --logger "trx;LogFileName=users.trx" \
+            --results-directory ./TestResults
+
+      - name: Run Comments API tests
+        run: |
+          dotnet test PlaywrightApiTests/PlaywrightApiTests.csproj \
+            --configuration Release \
+            --filter "Category=Comments" \
+            --logger "trx;LogFileName=comments.trx" \
+            --results-directory ./TestResults
+
+      - name: Run Todos API tests
+        run: |
+          dotnet test PlaywrightApiTests/PlaywrightApiTests.csproj \
+            --configuration Release \
+            --filter "Category=Todos" \
+            --logger "trx;LogFileName=todos.trx" \
+            --results-directory ./TestResults
+
+      - name: Run Security & Headers tests
+        run: |
+          dotnet test PlaywrightApiTests/PlaywrightApiTests.csproj \
+            --configuration Release \
+            --filter "Category=Security" \
+            --logger "trx;LogFileName=security.trx" \
+            --results-directory ./TestResults
+
+      - name: Run E2E Workflow tests
+        run: |
+          dotnet test PlaywrightApiTests/PlaywrightApiTests.csproj \
+            --configuration Release \
+            --filter "Category=E2E" \
+            --logger "trx;LogFileName=e2e.trx" \
+            --results-directory ./TestResults
+
+      - name: Publish test results
+        uses: dorny/test-reporter@v1
+        if: always()
+        with:
+          name: Playwright API Test Results
+          path: './TestResults/*.trx'
+          reporter: dotnet-trx
